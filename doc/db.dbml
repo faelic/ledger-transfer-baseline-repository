@@ -1,0 +1,70 @@
+Table accounts {
+  id bigint [pk]
+  public_id uuid [unique, not null]
+  owner varchar [not null]
+  account_number varchar [unique, not null]
+  balance bigint [not null]
+  currency varchar [not null]
+  status varchar [not null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  closed_at timestamptz
+  checks {
+    `account_number ~ '^[0-9]{10}$'`
+    `status IN ('active', 'frozen', 'closed')`
+    `(status = 'closed' AND closed_at IS NOT NULL AND balance = 0) OR (status <> 'closed' AND closed_at IS NULL)`
+  }
+}
+Table ledger_accounts {
+  id bigint [pk]
+  public_id uuid [unique, not null]
+  customer_account_id bigint [unique, ref: > accounts.id]
+  code varchar [unique]
+  kind varchar [not null]
+  currency varchar [not null]
+  created_at timestamptz [not null]
+}
+Table banking_transactions {
+  id uuid [pk]
+  reference varchar [unique, not null]
+  transaction_type varchar [not null]
+  status varchar [not null]
+  currency varchar [not null]
+  amount bigint [not null]
+  narration varchar [not null]
+  initiated_by varchar [not null]
+  created_at timestamptz [not null]
+  posted_at timestamptz
+}
+Table ledger_postings {
+  id bigint [pk]
+  transaction_id uuid [not null, ref: > banking_transactions.id]
+  ledger_account_id bigint [not null, ref: > ledger_accounts.id]
+  amount bigint [not null]
+  created_at timestamptz [not null]
+}
+Table audit_logs {
+  id bigint [pk]
+  entity_type varchar [not null]
+  entity_id uuid [not null]
+  correlation_id uuid [not null]
+  event_type varchar [not null]
+  actor varchar [not null]
+  from_state varchar
+  to_state varchar
+  message text
+  metadata jsonb [not null]
+  created_at timestamptz [not null]
+}
+Table idempotency_keys {
+  id bigint [pk]
+  username varchar [not null]
+  operation varchar [not null]
+  idempotency_key varchar [not null]
+  request_hash bytea [not null]
+  transaction_id uuid [ref: > banking_transactions.id]
+  response_status smallint
+  result_snapshot jsonb
+  created_at timestamptz [not null]
+  expires_at timestamptz [not null]
+}

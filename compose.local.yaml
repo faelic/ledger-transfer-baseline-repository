@@ -1,0 +1,21 @@
+name: ledger-local
+
+services:
+  postgres:
+    image: postgres:18-bookworm
+    environment:
+      POSTGRES_USER: ledger
+      POSTGRES_PASSWORD: local-ledger-only
+      POSTGRES_DB: ledger_before_test
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - postgres_local:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ledger -d ledger_before_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  postgres_local:

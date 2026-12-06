@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Validate, build, and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:18-bookworm
+        env:
+          POSTGRES_USER: monierave
+          POSTGRES_PASSWORD: monierave
+          POSTGRES_DB: monierave_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U monierave -d monierave_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    env:
+      DB_SOURCE: "postgresql://monierave:monierave@localhost:5432/monierave_test?sslmode=disable"
+      DB_TEST_SOURCE: "postgresql://monierave:monierave@localhost:5432/monierave_test?sslmode=disable"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.6"
+          cache: true
+
+      - name: Install database and generation tools
+        run: |
+          curl -fsSL https://github.com/golang-migrate/migrate/releases/download/v4.19.1/migrate.linux-amd64.tar.gz | tar -xz
+          sudo install migrate /usr/local/bin/migrate
+          go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+
+      - name: Verify module dependencies
+        run: go mod verify
+
+      - name: Check Go vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./...
+
+      - name: Check formatting
+        run: make format-check
+
+      - name: Check SQLC generation drift
+        run: make generated-check
+
+      - name: Validate migration up/down/up cycle
+        run: make migration-check
+
+      - name: Vet
+        run: make vet
+
+      - name: Build application
+        run: go build -v ./...
+
+      - name: Run financial invariant tests
+        run: make test-invariants
+
+      - name: Run race-enabled test suite with coverage
+        run: go test -race -covermode=atomic -coverprofile=coverage.out ./...
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.out
+          if-no-files-found: error
